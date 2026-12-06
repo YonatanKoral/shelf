@@ -23,18 +23,27 @@ def register(subparsers) -> None:
 def run(args: argparse.Namespace, store: Store) -> int:
     rows = read_rows(args.file)
     books = store.load()
+    # Exact, case-sensitive match on (title, author); includes books added earlier in this import.
+    seen = {(book.title, book.author) for book in books}
     next_id = max((book.id for book in books), default=0) + 1
-    added = []
+    lines = []
+    added = skipped = 0
     for title, author in rows:
+        if (title, author) in seen:
+            lines.append(f"Skipped (already on shelf): {title} by {author}")
+            skipped += 1
+            continue
         book = Book(id=next_id, title=title, author=author)
         books.append(book)
-        added.append(book)
+        seen.add((title, author))
+        lines.append(f"Added {book}")
+        added += 1
         next_id += 1
     # Save once, after every row has been read, so a bad file changes nothing.
     store.save(books)
-    for book in added:
-        print(f"Added {book}")
-    print(f"Imported {len(added)} books.")
+    for line in lines:
+        print(line)
+    print(f"Imported {added} books, skipped {skipped} duplicates.")
     return 0
 
 

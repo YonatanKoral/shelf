@@ -125,8 +125,51 @@ class ImportCommandTest(ShelfTestCase):
         self.assertEqual(result.stdout.splitlines(), [
             "Added #1 [to-read] Piranesi by Susanna Clarke",
             "Added #2 [to-read] I, Robot by Isaac Asimov",
-            "Imported 2 books.",
+            "Imported 2 books, skipped 0 duplicates.",
         ])
+
+    def test_a_book_already_on_the_shelf_is_skipped(self):
+        self.shelf("add", "Piranesi", "Susanna Clarke")
+        path = self.write_csv("title,author\nPiranesi,Susanna Clarke\n")
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            "Skipped (already on shelf): Piranesi by Susanna Clarke",
+            "Imported 0 books, skipped 1 duplicates.",
+        ])
+        self.assertEqual(self.shelf("list").stdout.splitlines(), [
+            "#1 [to-read] Piranesi by Susanna Clarke",
+        ])
+
+    def test_a_repeat_within_the_file_is_skipped(self):
+        path = self.write_csv(
+            "title,author\nPiranesi,Susanna Clarke\nPiranesi,Susanna Clarke\n"
+        )
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            "Added #1 [to-read] Piranesi by Susanna Clarke",
+            "Skipped (already on shelf): Piranesi by Susanna Clarke",
+            "Imported 1 books, skipped 1 duplicates.",
+        ])
+
+    def test_importing_twice_adds_nothing_the_second_time(self):
+        path = self.write_csv(
+            'title,author\nPiranesi,Susanna Clarke\n"I, Robot",Isaac Asimov\n'
+        )
+        self.shelf("import", path)
+        before = self.shelf("list").stdout
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines()[-1],
+                         "Imported 0 books, skipped 2 duplicates.")
+        self.assertEqual(self.shelf("list").stdout, before)
 
     def test_import_continues_ids_after_existing_books(self):
         self.shelf("add", "Dune", "Frank Herbert")
@@ -162,6 +205,7 @@ class ImportCommandTest(ShelfTestCase):
 
         self.assertEqual(result.returncode, 1)
         self.assertTrue(result.stderr.startswith("shelf: error: cannot read"))
+        self.assertFalse(self.shelf_path.exists())
 
 
 class UsageTest(ShelfTestCase):
