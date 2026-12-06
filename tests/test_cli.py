@@ -108,6 +108,62 @@ class StartAndFinishCommandTest(ShelfTestCase):
         self.assertEqual(result.stderr, "shelf: error: no book with id 42\n")
 
 
+class ImportCommandTest(ShelfTestCase):
+    def write_csv(self, text):
+        path = self.home / "books.csv"
+        path.write_text(text, encoding="utf-8")
+        return str(path)
+
+    def test_import_adds_every_row_in_order(self):
+        path = self.write_csv(
+            'title,author\nPiranesi,Susanna Clarke\n"I, Robot",Isaac Asimov\n'
+        )
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            "Added #1 [to-read] Piranesi by Susanna Clarke",
+            "Added #2 [to-read] I, Robot by Isaac Asimov",
+            "Imported 2 books.",
+        ])
+
+    def test_import_continues_ids_after_existing_books(self):
+        self.shelf("add", "Dune", "Frank Herbert")
+        path = self.write_csv("title,author\nPiranesi,Susanna Clarke\n")
+
+        self.shelf("import", path)
+
+        self.assertEqual(self.shelf("list").stdout.splitlines(), [
+            "#1 [to-read] Dune by Frank Herbert",
+            "#2 [to-read] Piranesi by Susanna Clarke",
+        ])
+
+    def test_a_wrong_header_is_an_error_and_writes_nothing(self):
+        path = self.write_csv("name,writer\nPiranesi,Susanna Clarke\n")
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("expected a header with title,author", result.stderr)
+        self.assertFalse(self.shelf_path.exists())
+
+    def test_a_blank_field_is_an_error_and_writes_nothing(self):
+        path = self.write_csv("title,author\nPiranesi,Susanna Clarke\nDune,\n")
+
+        result = self.shelf("import", path)
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("line 3", result.stderr)
+        self.assertFalse(self.shelf_path.exists())
+
+    def test_a_missing_file_is_an_error(self):
+        result = self.shelf("import", str(self.home / "missing.csv"))
+
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue(result.stderr.startswith("shelf: error: cannot read"))
+
+
 class UsageTest(ShelfTestCase):
     def test_a_missing_command_is_a_usage_error(self):
         result = self.shelf()
